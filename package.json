@@ -1,0 +1,48 @@
+{
+  "name": "@varnir/agent-server",
+  "version": "0.8.0",
+  "license": "MIT",
+  "description": "Self-hosted Varnir agent server: MCP tools and an off-by-default REST API over a policy-scoped agent key.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Varnir/agent-server.git"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "bin": {
+    "varnir-agent-server": "./dist/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prepublishOnly": "npm run build",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "lint": "echo \"no lint configured yet\"",
+    "clean": "rm -rf dist",
+    "start": "node dist/index.js",
+    "test": "tsx test/config.test.ts && tsx test/key-match.test.ts && tsx test/guard.test.ts && tsx test/tool-error.test.ts && tsx test/tools-read.test.ts && tsx test/tools-write.test.ts && tsx test/send-provider-fee.test.ts && tsx test/markets-tools.test.ts && tsx test/pay-invoice-tool.test.ts && tsx test/rest.test.ts && tsx test/rest-methods.test.ts && tsx test/mcp-http.test.ts && tsx test/mcp-presentation.test.ts && tsx test/deploy-templates.test.ts",
+    "test:e2e": "tsx test/e2e.ts",
+    "test:e2e-policy": "tsx test/e2e-policy-matrix.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@varnir/chain-client": "0.11.0",
+    "express": "^4.21.2",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.21",
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "yaml": "^2.9.1"
+  },
+  "engines": {
+    "node": ">=20.19.4"
+  }
+}

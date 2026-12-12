@@ -1,0 +1,6 @@
+dist
+# Real keys live in .env files: never commit one. The templates are the
+# exception, and stay tracked.
+.env
+.env.*
+!.env*.example
