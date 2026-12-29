@@ -23,11 +23,13 @@ export interface ToolFailure {
    */
   planLimit?: {limit: string; planId: string; count: number; cap: number; stale?: true};
   /**
-   * Set only for OUTCOME_UNKNOWN: the transaction that COMMITTED but whose
+   * Set only for an OUTCOME_UNKNOWN that is known to have committed: the transaction that COMMITTED but whose
    * result was not yet readable. Not a failure to send - confirm what it did
    * before any retry, or the payment can go out twice.
    */
   committedUmid?: string;
+  /** Set when the call claimed a wallet before it failed: the wallet is the account's, so use it, do not claim another. */
+  walletId?: string;
 }
 
 const POLICY_CODES = new Set([
@@ -43,7 +45,11 @@ const POLICY_CODES = new Set([
 // HTTP body and MCP tool result flows through, so the redaction contract
 // holds by construction rather than by the current accident that no SDK
 // error happens to interpolate the signing key.
-export function toToolFailure(e: unknown): ToolFailure {
+//
+// `write`: the call signs something. No node answering then does not mean nothing was sent, so NODE_UNREACHABLE is an
+// unknown outcome: a second call signs a new transaction and can pay twice. A read stays retryable.
+export function toToolFailure(e: unknown, write = false): ToolFailure {
+  // Also the ledger's own answers that do not decide the transaction ("Transaction Expired", "Transaction Exists").
   // A ledger refusal that came AFTER an earlier node failed in transport may be that node's commit being refused as a
   // duplicate (send-to-any-node.ts). send() turns this into OUTCOME_UNKNOWN itself; the markets writes and the
   // exchange cancel/fill hand it through, so it is reported the same way here rather than as a clean refusal.
@@ -52,7 +58,7 @@ export function toToolFailure(e: unknown): ToolFailure {
     return {
       code: 'OUTCOME_UNKNOWN',
       message: redact(
-        `The ledger refused this after an earlier node stopped answering, so the earlier attempt may have committed. ` +
+        `The ledger's answer does not say whether this committed (an earlier node stopped answering, or the ledger had seen it before). ` +
           `Check the result (balances, positions or order status) before retrying - do NOT resend. ${e.message}`,
       ),
       retryable: false,
@@ -60,6 +66,23 @@ export function toToolFailure(e: unknown): ToolFailure {
     };
   }
   if (e instanceof VarnirError) {
+    // The call got as far as claiming a wallet, so "no node answered" would be wrong: say which wallet is already theirs.
+    // A definite refusal (a plan cap, a policy) after that keeps its own code below.
+    const claimed = e.walletId === undefined ? undefined : claimedWallet(e.walletId, e.message);
+    if (write && claimed && (e.code === 'NODE_UNREACHABLE' || (e.code === 'OUTCOME_UNKNOWN' && !e.committedUmid))) {
+      return {code: 'OUTCOME_UNKNOWN', retryable: false, policy: false, ...claimed};
+    }
+    if (write && e.code === 'NODE_UNREACHABLE') {
+      return {
+        code: 'OUTCOME_UNKNOWN',
+        message: redact(
+          `Not every node or gateway answered, so this may or may not have gone through. ` +
+            `Check the result (balances, positions or order status) before trying again. ${e.message}`,
+        ),
+        retryable: false,
+        policy: false,
+      };
+    }
     if (e.code === 'OUTCOME_UNKNOWN') {
       const umid = e.committedUmid ?? 'unknown';
       return {
@@ -74,7 +97,7 @@ export function toToolFailure(e: unknown): ToolFailure {
       };
     }
     return {
-      code: e.code, message: redact(e.message), retryable: e.retryable, policy: POLICY_CODES.has(e.code),
+      code: e.code, message: redact(e.message), retryable: e.retryable, policy: POLICY_CODES.has(e.code), ...claimed,
       ...(e.priorUmid && e.priorAt ? {prior: {umid: e.priorUmid, at: e.priorAt}} : {}),
       ...(e.planLimit
         ? {
@@ -93,6 +116,12 @@ export function toToolFailure(e: unknown): ToolFailure {
     return {code: 'UNKNOWN', message: redact(e.message), retryable: false, policy: false};
   }
   return {code: 'UNKNOWN', message: redact(String(e)), retryable: false, policy: false};
+}
+
+/** The SDK's index-timeout message already names the wallet; any other gets it in front. */
+function claimedWallet(walletId: string, message: string): {message: string; walletId: string} {
+  const note = message.includes(walletId) ? '' : `Wallet ${walletId} was assigned to this account: use it, do not claim another. `;
+  return {message: redact(note + message), walletId};
 }
 
 /**

@@ -330,7 +330,7 @@ for (const [label, err, code, retryable] of [
   ] as const) {
     const mf = fake({markets: {[method]: async () => { throw new VarnirError('NODE_UNREACHABLE', 'No node answered'); }}});
     const r = await run(mf, tool, args);
-    check(`${tool}: NODE_UNREACHABLE is not retryable and says to check ${hint} first`, r.error?.code === 'NODE_UNREACHABLE' && r.error.retryable === false && r.error.message.includes(hint), JSON.stringify(r));
+    check(`${tool}: no answer is OUTCOME_UNKNOWN, not retryable, and says to check ${hint} first`, r.error?.code === 'OUTCOME_UNKNOWN' && r.error.retryable === false && r.error.message.includes(hint), JSON.stringify(r));
   }
 }
 {
@@ -571,10 +571,14 @@ for (const [label, err, code, retryable] of [
   // a mint whose transport fails after sending: not retryable, with what to check
   const lost = fake({markets: {mintPair: async () => { throw new VarnirError('NODE_UNREACHABLE', 'no node answered'); }}});
   const m = await run(lost, 'market_mint', {marketId: MARKET, amount: '5'});
-  check('a mint lost in transport: NODE_UNREACHABLE, not retryable, check positions first', m.error?.code === 'NODE_UNREACHABLE' && m.error.retryable === false && /market_positions/.test(m.error.message), JSON.stringify(m));
+  check('a mint lost in transport: OUTCOME_UNKNOWN, not retryable, check positions first', m.error?.code === 'OUTCOME_UNKNOWN' && m.error.retryable === false && /market_positions/.test(m.error.message), JSON.stringify(m));
+  const keysLost = fake();
+  (keysLost.client as unknown as {listLedgerKeys: () => Promise<never>}).listLedgerKeys = async () => { throw new VarnirError('NODE_UNREACHABLE', 'no node answered'); };
+  const kl = await run(keysLost, 'market_mint', {marketId: MARKET, amount: '5'});
+  check('a mint whose key read failed signed nothing: NODE_UNREACHABLE, retryable', kl.error?.code === 'NODE_UNREACHABLE' && kl.error.retryable === true && !keysLost.calls.mintPair, JSON.stringify(kl));
   const other = fake({markets: {mergePair: async () => { throw new LedgerRejection('Markets - not enough shares'); }}});
   const mg = await run(other, 'market_merge', {marketId: MARKET, amount: '1'});
-  check('a merge the ledger rejects is that rejection, not an unknown outcome', mg.status === 'error' && mg.error?.code !== 'NODE_UNREACHABLE', JSON.stringify(mg));
+  check('a merge the ledger rejects is that rejection, not an unknown outcome', mg.status === 'error' && mg.error?.code !== 'OUTCOME_UNKNOWN', JSON.stringify(mg));
   const postFails = fake({markets: {postOrder: async () => { throw new LedgerRejection('Markets - bad order'); }}});
   const pf = await run(postFails, 'market_order_place', ORDER);
   check('a post the gateway refuses outright is an error, not OUTCOME_UNKNOWN', pf.status === 'error' && pf.error?.code !== 'OUTCOME_UNKNOWN', JSON.stringify(pf));

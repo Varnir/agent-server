@@ -1,6 +1,6 @@
 import {REST_METHODS} from '../src/rest-methods.js';
 import {createRestApp} from '../src/rest.js';
-import type {VarnirClient} from '@varnir/chain-client';
+import {VarnirError, type VarnirClient} from '@varnir/chain-client';
 import type {ServerConfig} from '../src/config.js';
 
 let failed = 0;
@@ -14,6 +14,8 @@ const fake = {
   getBalances: async () => [{symbol: 'TRX', amount: '1'}],
   getWallet: async () => ({id: 'w1'}),
   send: async () => ({umid: 'UMID1', wallet: {id: 'w1'}}),
+  marketOrder: async () => { throw new VarnirError('NODE_UNREACHABLE', 'no node answered'); },
+  listTokens: async () => { throw new VarnirError('NODE_UNREACHABLE', 'no node answered'); },
   quoteTenantFee: async () => null, // a hub sender: send quotes the provider fee first
 } as unknown as VarnirClient;
 
@@ -123,6 +125,14 @@ async function serve(cfg: ServerConfig, mode: 'writes' | 'read-only' = 'writes')
   const s = await serve(config({writes: true}));
   const w = await s.call('/v1/send', {method: 'POST', headers: {authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json'}, body: JSON.stringify({chain: 'niles', to: 'T', amount: '1'})});
   check('an enabled write succeeds', w.status === 200);
+  const deaf = async (name: string) => {
+    const r = await s.call(`/v1/${name}`, {method: 'POST', headers: {authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json'}, body: '{}'});
+    return {status: r.status, error: ((await r.json()) as {error: {code: string; retryable: boolean}}).error};
+  };
+  const lostWrite = await deaf('marketOrder');
+  check('a write no node answered is 409 OUTCOME_UNKNOWN, not retryable', lostWrite.status === 409 && lostWrite.error.code === 'OUTCOME_UNKNOWN' && lostWrite.error.retryable === false, JSON.stringify(lostWrite));
+  const lostRead = await deaf('listTokens');
+  check('a read no node answered stays 503 NODE_UNREACHABLE, retryable', lostRead.status === 503 && lostRead.error.code === 'NODE_UNREACHABLE' && lostRead.error.retryable === true, JSON.stringify(lostRead));
   await s.close();
 }
 

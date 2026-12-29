@@ -4,6 +4,15 @@ All notable changes to `@varnir/agent-server`.
 
 ## Unreleased
 
+### Changed: a write that no node answered is `OUTCOME_UNKNOWN`
+
+- For write tools and REST write methods, `NODE_UNREACHABLE` is now reported as `OUTCOME_UNKNOWN`, `retryable: false`
+  (HTTP 409, was 503). It was `retryable: true`, but the write may have reached the ledger and a second call signs a new
+  transaction, so an assistant that retried could pay twice. Reads are unchanged, and so are the
+  market tools when a read made before signing fails.
+- When the call had already claimed a wallet, the failure carries `walletId`, and the message says to use that wallet instead of
+  "may or may not have reached the ledger".
+
 ### Security: deploy templates, container and docs
 
 - The AWS template serves the MCP endpoint over HTTPS only: a new `AcmCertificateArn` parameter, an HTTPS listener on

@@ -68,7 +68,7 @@ export function createRestApp(deps: {client: VarnirClient; config: ServerConfig;
     try {
       res.json({result: await method.call(client, (req.body ?? {}) as Record<string, unknown>, {maxProviderFeeBps: config.maxProviderFeeBps})});
     } catch (e) {
-      const failure = toToolFailure(e);
+      const failure = toToolFailure(e, method.write);
       log.warn(`REST ${method.name} failed: ${failure.code}`);
       res.status(httpStatusFor(failure.code)).json({error: failure});
     }

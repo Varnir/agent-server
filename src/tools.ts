@@ -95,7 +95,7 @@ function guarded(write: boolean, mode: GuardMode, reason: string, schema: z.ZodR
     try {
       return await fn(parsed.data as Record<string, unknown>);
     } catch (e) {
-      return {status: 'error', error: toToolFailure(e)};
+      return {status: 'error', error: toToolFailure(e, write)};
     }
   };
 }

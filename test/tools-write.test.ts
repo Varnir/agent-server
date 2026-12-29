@@ -113,6 +113,18 @@ check('a refused order reports an error status', refusedOut.status === 'error');
 check('a refused order preserves the policy code', (refusedOut.error as Record<string, unknown>).code === 'POLICY_PER_TX_EXCEEDED');
 check('a refused order is flagged as a policy failure', (refusedOut.error as Record<string, unknown>).policy === true);
 
+// --- no node answered: unknown for a write, retryable for a read ---------
+const deaf = clientWith({
+  marketOrder: async () => { throw new VarnirError('NODE_UNREACHABLE', 'no node answered'); },
+  listTokens: async () => { throw new VarnirError('NODE_UNREACHABLE', 'no node answered'); },
+});
+const deafWrite = ((await toolsFor(deaf).get('market_order')!.handler(
+  {give: {chain: 'niles', amount: '1'}, wantAsset: {network: 'sep'}},
+)) as {error: Record<string, unknown>}).error;
+check('a write no node answered is OUTCOME_UNKNOWN, not retryable', deafWrite.code === 'OUTCOME_UNKNOWN' && deafWrite.retryable === false, JSON.stringify(deafWrite));
+const deafRead = ((await toolsFor(deaf).get('list_tokens')!.handler({})) as {error: Record<string, unknown>}).error;
+check('a read no node answered stays NODE_UNREACHABLE, retryable', deafRead.code === 'NODE_UNREACHABLE' && deafRead.retryable === true, JSON.stringify(deafRead));
+
 // --- read-only mode withholds writes -----------------------------------
 // A DISTINCTIVE reason (one of classifyKey's four real read-only causes,
 // not the owner-key/no-policy one this key layer used to guess at) - proves

@@ -231,7 +231,7 @@ export function quoteMarketOrder(m: VarnirMarket, col: Collateral, a: OrderInput
 
 /**
  * Runs a ledger write whose NODE_UNREACHABLE can come after the transaction was sent (sendToStreamNode): reported as
- * not retryable, with what to check first, because a blind retry repeats the write.
+ * OUTCOME_UNKNOWN, with what to check first, because a blind retry repeats the write.
  */
 async function unknownIfUnreachable<T>(write: () => Promise<T>, check: string): Promise<T | Failure> {
   try {
@@ -239,7 +239,7 @@ async function unknownIfUnreachable<T>(write: () => Promise<T>, check: string): 
   } catch (e) {
     const f = toToolFailure(e);
     if (f.code !== 'NODE_UNREACHABLE') throw e;
-    return fail('NODE_UNREACHABLE', `${f.message}. The write may or may not have reached the ledger. ${check}`, false);
+    return fail('OUTCOME_UNKNOWN', `${f.message}. The write may or may not have reached the ledger. ${check}`, false);
   }
 }
 
@@ -252,15 +252,26 @@ export function buildMarketTools(ctx: ToolContext, def: DefineTool): ToolDef[] {
     : `These markets are on the ${ctx.network} network.`;
 
   /** The market for a write, or the failure that stops it. A null market is NOT_FOUND; a read error throws. */
+  // These two only read, before anything is signed, so a node that did not answer is a retryable read failure and not the
+  // unknown outcome a write tool reports.
   const readMarket = async (marketId: string): Promise<{market: VarnirMarket; col: Collateral} | Failure> => {
-    const market = await markets.getMarket(marketId);
-    if (!market) return fail('NOT_FOUND', `${marketId} is not a market on this network.`);
-    return {market, col: await collateralOf(client, market.collateral)};
+    try {
+      const market = await markets.getMarket(marketId);
+      if (!market) return fail('NOT_FOUND', `${marketId} is not a market on this network.`);
+      return {market, col: await collateralOf(client, market.collateral)};
+    } catch (e) {
+      return {status: 'error', error: toToolFailure(e)};
+    }
   };
 
   /** guard.ts marketSpendRefusal against this server's own key, read fresh from the ledger. */
   const spendRefusal = async (m: VarnirMarket, amountRaw: bigint) => {
-    const keys = await client.listLedgerKeys();
+    let keys: Awaited<ReturnType<typeof client.listLedgerKeys>>;
+    try {
+      keys = await client.listLedgerKeys();
+    } catch (e) {
+      return {status: 'error' as const, error: toToolFailure(e)};
+    }
     const mine = keys.find(k => samePublicKey(k.publicKey, ctx.publicKeyHex)) ?? null;
     const refusal = marketSpendRefusal(mine, {network: m.collateral.network, token: m.collateral.token, amountRaw, marketId: m.marketId}, ctx.allowUnscopedKey === true);
     return refusal ? {status: 'error' as const, error: refusal} : null;
@@ -417,10 +428,16 @@ export function buildMarketTools(ctx: ToolContext, def: DefineTool): ToolDef[] {
         if (blocked) return blocked;
         // Signed, then posted, as two steps: once a signed order has gone to the gateways, a transport failure does not
         // mean it was not booked, and placing again would sign a second order with a fresh salt.
-        const signed = await markets.signOrder({
-          marketId: read.market.marketId, side: a.side as 'buy' | 'sell', outcome: a.outcome as 'yes' | 'no',
-          shares: a.shares as string, priceCents: a.priceCents as number, maxFeeBps: a.maxFeeBps as number,
-        });
+        let signed: Awaited<ReturnType<typeof markets.signOrder>>;
+        try {
+          signed = await markets.signOrder({
+            marketId: read.market.marketId, side: a.side as 'buy' | 'sell', outcome: a.outcome as 'yes' | 'no',
+            shares: a.shares as string, priceCents: a.priceCents as number, maxFeeBps: a.maxFeeBps as number,
+          });
+        } catch (e) {
+          // Nothing has been posted yet, so a node that did not answer is a plain retryable read failure.
+          return {status: 'error', error: toToolFailure(e)};
+        }
         let acceptedBy: number;
         try {
           ({acceptedBy} = await markets.postOrder(signed));
@@ -429,7 +446,7 @@ export function buildMarketTools(ctx: ToolContext, def: DefineTool): ToolDef[] {
           if (f.code !== 'NODE_UNREACHABLE') throw e;
           return {
             status: 'error', orderHash: signed.orderHash, marketId: read.market.marketId,
-            error: {code: 'OUTCOME_UNKNOWN', message: `No gateway answered the signed order ${signed.orderHash}, so it may or may not have been booked. Check order_status with this orderHash, or market_my_orders, before placing again: a new call signs a NEW order. ${f.message}`, retryable: false, policy: false},
+            error: {code: 'OUTCOME_UNKNOWN', message: `The signed order ${signed.orderHash} may or may not have been booked: not every gateway answered. Check order_status with this orderHash, or market_my_orders, before placing again: a new call signs a NEW order. ${f.message}`, retryable: false, policy: false},
           };
         }
         return {

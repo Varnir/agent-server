@@ -1,5 +1,5 @@
 /**
- * INTERIM OPERATOR GUARD - expected to be removed (Adam, 2026-12-03). Everything about it lives in this file: the one
+ * INTERIM OPERATOR GUARD - expected to be removed (2026-12-03). Everything about it lives in this file: the one
  * environment variable, its parsing and the one rule. Removing it is: delete this file and its calls
  * (`withdrawalBound` in tools.ts sendWithProviderFee and transferWithProviderFee, with their `maxProviderFeeBps`
  * parameter; pass the quoted fee straight through instead), then the plumbing that only carries the number:

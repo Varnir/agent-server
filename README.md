@@ -265,9 +265,10 @@ re-reads the market and refuses when:
 The order is signed, then posted, as two steps. If no gateway answers the post,
 the tool returns `OUTCOME_UNKNOWN` (not retryable) with the `orderHash`: check
 `order_status` or `market_my_orders` before placing again, because a new call
-signs a new order. A mint or merge whose ledger write gets no answer returns
-`NODE_UNREACHABLE` as not retryable, telling the assistant to check
-`market_positions` first. The exchange `cancel_order` refuses a market order's
+signs a new order. Any other write tool or REST write method that gets no
+answer returns `OUTCOME_UNKNOWN` too (HTTP 409), because the write may have
+reached the ledger; a mint or merge names `market_positions` as the thing to
+check first. A read that gets no answer stays `NODE_UNREACHABLE`, retryable. The exchange `cancel_order` refuses a market order's
 hash and names `market_order_cancel`.
 
 **A policy-scoped key cannot trade markets yet.** `Varnir.Markets` v1 and the
@@ -297,9 +298,9 @@ from the published npm package, not this repo's source).
 
 By default the server speaks MCP over stdio (`VARNIR_MCP_STDIO=on`), which is
 how a client that can launch a local process connects. Copy the block for
-your client and fill in the real values - `VARNIR_PRIVATE_KEY` and
-`VARNIR_IDENTITY` particularly should come from wherever you actually keep
-them, not pasted in plaintext if you can avoid it. Replace
+your client and fill in your identity. The stdio blocks below take
+`VARNIR_PRIVATE_KEY` from the environment; do not type the key into them.
+Replace
 `/absolute/path/to/agent-server/dist/index.js` with the real absolute
 path to the built entry point on your machine (the package's `bin` name is
 `varnir-agent-server` if you install it globally instead of pointing at
@@ -307,11 +308,32 @@ path to the built entry point on your machine (the package's `bin` name is
 
 ### Claude Code
 
+On macOS, Linux or WSL (bash or zsh), run this in the project folder you use
+Claude Code in; it is added for that folder only:
+
 ```bash
 claude mcp add --transport stdio varnir \
-  --env VARNIR_PRIVATE_KEY=... --env VARNIR_IDENTITY=... --env VARNIR_NETWORK=testnet \
+  --env 'VARNIR_PRIVATE_KEY=${VARNIR_PRIVATE_KEY}' --env VARNIR_IDENTITY=... --env VARNIR_NETWORK=testnet \
   -- node /absolute/path/to/agent-server/dist/index.js
 ```
+
+Claude Code saves what it is given in `~/.claude.json`, so a key typed here,
+or an unquoted `$VARNIR_PRIVATE_KEY` your shell expands, ends up there in
+plain text. Single-quoted, the placeholder `${VARNIR_PRIVATE_KEY}` is saved
+instead and filled in when Claude Code starts the server.
+
+Set the key in the shell you start `claude` from. This reads it without
+showing it or leaving it in your shell history; paste the key and press Enter:
+
+```bash
+read -rs VARNIR_PRIVATE_KEY && export VARNIR_PRIVATE_KEY
+```
+
+**If you set this up with the older command** (no single quotes), your key may
+be saved in plain text in `~/.claude.json` and in backups under
+`~/.claude/backups`. Revoke that key in your wallet's Keys section and mint a
+new one. Then run `claude mcp remove varnir` in the same project folder and add
+it again with the command above.
 
 ### Claude Desktop
 
@@ -321,17 +343,27 @@ Add to `claude_desktop_config.json`:
 {
   "mcpServers": {
     "varnir": {
-      "command": "node",
-      "args": ["/absolute/path/to/agent-server/dist/index.js"],
-      "env": {
-        "VARNIR_PRIVATE_KEY": "...",
-        "VARNIR_IDENTITY": "...",
-        "VARNIR_NETWORK": "testnet"
-      }
+      "command": "/absolute/path/to/varnir-agent.sh",
+      "args": []
     }
   }
 }
 ```
+
+A key typed into that file would stay there in plain text, so point it at a
+wrapper script instead. Save this as `varnir-agent.sh` and `chmod +x` it:
+
+```bash
+#!/bin/sh
+: "${VARNIR_PRIVATE_KEY:?VARNIR_PRIVATE_KEY is not set in this process's environment}"
+export VARNIR_IDENTITY="..."
+export VARNIR_NETWORK="testnet"
+exec node /absolute/path/to/agent-server/dist/index.js
+```
+
+Set `VARNIR_PRIVATE_KEY` in the environment Claude Desktop starts from, not in
+the script. MCP clients may pass only some environment variables to a server;
+if the script stops with the error above, the variable did not reach it.
 
 ### Gemini CLI
 
@@ -456,7 +488,7 @@ curl -s -X POST http://127.0.0.1:8788/v1/createInvoice \
 The response carries the hosted payment page (`url`), the address the payer
 pays (`address`) and the exact amount (`amount`, `rawAmount`). Pass
 `fixedExpireAt` (a few minutes ahead, unique per invoice) and repeat the same
-call after `NODE_UNREACHABLE` or `OUTCOME_UNKNOWN`: the first invoice is found
+call after `OUTCOME_UNKNOWN`: the first invoice is found
 instead of a second one created.
 
 `GET /v1/methods` (also bearer-authenticated) lists every method the server
