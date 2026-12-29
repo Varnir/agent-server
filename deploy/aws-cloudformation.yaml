@@ -40,11 +40,18 @@ Description: >-
 Parameters:
   ContainerImage:
     Type: String
-    Default: docker.io/varnir/agent-server:0.4.0
+    # No Default on purpose: Varnir publishes no container image, and this
+    # container receives your signing key. Run only an image you built.
+    AllowedPattern: '^[^\s@]+@sha256:[0-9a-f]{64}$'
+    ConstraintDescription: >-
+      is required: the image you built from the agent server's Dockerfile and
+      pushed to your own registry, with its digest
+      (registry/name@sha256:<64 hex characters>). Varnir publishes no image.
     Description: >-
-      The container image to run, built from the agent server's Dockerfile and
-      pushed to a registry ECS can pull from. Pin an exact version, never
-      :latest.
+      Required. The image you built from the agent server's Dockerfile and
+      pushed to your own registry, by digest
+      (registry/name@sha256:<64 hex characters>). Varnir publishes no
+      container image; this container receives your signing key.
   VarnirPrivateKey:
     Type: String
     NoEcho: true

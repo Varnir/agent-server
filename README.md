@@ -292,7 +292,8 @@ account instead of on a local machine - it is still your account and your
 key either way; Varnir runs none of this infrastructure and never sees the
 key. See `deploy/README.md` for one-click deploy buttons, the ARM/
 CloudFormation templates, and `Dockerfile` for the container image (built
-from the published npm package, not this repo's source).
+from the published npm package, not this repo's source). Varnir publishes no
+container image: the Azure and AWS templates ask for one you built yourself.
 
 ## Connecting a client
 

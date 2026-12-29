@@ -15,6 +15,9 @@ All notable changes to `@varnir/agent-server`.
 
 ### Security: deploy templates, container and docs
 
+- The AWS and Azure templates have no default container image. They named a Docker Hub image that Varnir never published.
+  You must now give an image you built; the AWS template accepts it by digest only. If a container started from the old
+  default, that image was not ours: stop it, and revoke the agent key and the token it received.
 - The AWS template serves the MCP endpoint over HTTPS only: a new `AcmCertificateArn` parameter, an HTTPS listener on
   443 (TLS 1.2+ policy), port 80 only redirects and is closed in the security group. The output is now the load
   balancer's DNS name, to point your own domain at.

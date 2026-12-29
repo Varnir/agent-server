@@ -25,7 +25,8 @@ const cfnTags: Tags = ['Ref', 'Sub', 'GetAtt', 'Join', 'Select', 'Split', 'If', 
 const doc = parseDocument(read('aws-cloudformation.yaml'), {customTags: cfnTags});
 check('aws-cloudformation.yaml parses as YAML with no errors', doc.errors.length === 0, doc.errors.map((e) => e.message).join('; '));
 type Res = {Type: string; Properties: Record<string, any>};
-const cfn = doc.toJS() as {Parameters: Record<string, unknown>; Resources: Record<string, Res>};
+type Param = {Default?: unknown; AllowedPattern?: string; ConstraintDescription?: string};
+const cfn = doc.toJS() as {Parameters: Record<string, Param>; Resources: Record<string, Res>};
 const resources = Object.values(cfn.Resources ?? {});
 const listeners = resources.filter((r) => r.Type === 'AWS::ElasticLoadBalancingV2::Listener');
 const forwards = (l: Res) => (l.Properties.DefaultActions ?? []).some((a: {Type?: string}) => a.Type === 'forward');
@@ -64,13 +65,31 @@ check('AWS: the key and the token come from Secrets, never Environment',
   ['VARNIR_PRIVATE_KEY', 'VARNIR_MCP_HTTP_TOKEN'].every((n) =>
     (container?.Secrets ?? []).some((s: {Name: string}) => s.Name === n)
     && !(container?.Environment ?? []).some((e: {Name: string}) => e.Name === n)));
+// The container receives the signing key, and Varnir publishes no image: the
+// user must name one they built, by digest.
+const image = cfn.Parameters?.ContainerImage;
+const accepts = (v: string) => new RegExp(image?.AllowedPattern ?? '').test(v);
+const digest = `sha256:${'0a'.repeat(32)}`;
+check('AWS: ContainerImage has no default', !!image && !('Default' in image));
+check('AWS: ContainerImage accepts an image by digest', accepts(`123456789012.dkr.ecr.eu-west-2.amazonaws.com/agent@${digest}`));
+check('AWS: ContainerImage refuses an empty value, a bare tag and a short digest',
+  !accepts('') && !accepts('docker.io/someone/agent-server:0.4.0') && !accepts('ghcr.io/me/agent@sha256:0a0a') && !accepts(`@${digest}`));
+check('AWS: a refused image gets a message that says what to give', /is required.*you built/s.test(image?.ConstraintDescription ?? ''));
+check('AWS: the task runs the ContainerImage parameter', container?.Image?.Ref === 'ContainerImage', JSON.stringify(container?.Image));
 const outputs = JSON.stringify((doc.toJS() as {Outputs?: unknown}).Outputs ?? {});
 check('AWS: no output advertises an http:// URL', !outputs.includes('http://'), outputs);
 
 // --- Azure Container Apps ---
-const azure = JSON.parse(read('azuredeploy.json')) as {resources: {type: string; properties: any}[]};
+const azure = JSON.parse(read('azuredeploy.json')) as {
+  parameters: Record<string, {defaultValue?: unknown; minLength?: number; metadata?: {description?: string}}>;
+  resources: {type: string; properties: any}[];
+};
+const azImage = azure.parameters.containerImage;
+check('Azure: containerImage has no default and refuses an empty value', !!azImage && !('defaultValue' in azImage) && (azImage.minLength ?? 0) >= 1);
+check('Azure: containerImage says it is required and must be your own image', /^Required\. The image you built/.test(azImage?.metadata?.description ?? ''));
 const app = azure.resources.find((r) => r.type === 'Microsoft.App/containerApps');
 check('Azure: ingress refuses plain HTTP (allowInsecure false)', app?.properties.configuration.ingress.allowInsecure === false);
+check('Azure: the app runs the containerImage parameter', app?.properties.template.containers[0].image === "[parameters('containerImage')]");
 const azEnv = app?.properties.template.containers[0].env as {name: string; value?: string; secretRef?: string}[];
 check('Azure: the key and the token are secretRefs, never plain values',
   ['VARNIR_PRIVATE_KEY', 'VARNIR_MCP_HTTP_TOKEN'].every((n) => {

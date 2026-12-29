@@ -11,7 +11,7 @@ requires anyone but you to hold your signing key at any point.
 | `azuredeploy.json` | Azure Container Apps | ARM deployment template |
 | `aws-cloudformation.yaml` | AWS (ECS Fargate + ALB) | CloudFormation template |
 
-All three run the same image, built from `../Dockerfile`, and all three
+All three run an image built from `../Dockerfile`, and all three
 require **`VARNIR_PRIVATE_KEY`** and **`VARNIR_MCP_HTTP_TOKEN`** (32+
 characters - the server refuses to boot without one; see
 `../src/config.ts`). Prefer GCP or Azure: both scale to zero and are
@@ -48,6 +48,28 @@ Always give your MCP client the `https://` URL. A client set up with an
 The Dockerfile pins `@varnir/agent-server@0.8.0` - the latest version
 actually published to npm (published 2026-12-04). The source's own `package.json` may be ahead of that (unreleased source); don't repin these templates to it
 until a matching "release" commit lands.
+
+## Build your own image
+
+**Varnir publishes no container image.** An image on Docker Hub or anywhere
+else that carries the Varnir name is not ours; do not run it. The container
+receives your signing key, so run only an image you built, or one from
+someone you trust with that key.
+
+The Cloud Run Button builds the image from the Dockerfile in your own
+project. The Azure and AWS templates have no default image: a deployment that
+does not name one is refused before anything is created. Build and push it to
+your own registry, from the folder that holds the `Dockerfile`:
+
+```bash
+docker build --platform linux/amd64 -t YOUR_REGISTRY/varnir-agent-server:0.8.0 .
+docker push YOUR_REGISTRY/varnir-agent-server:0.8.0
+```
+
+`docker push` ends with `digest: sha256:...`. Pass the image with that digest,
+not the tag, because a tag can be moved to another image later:
+`YOUR_REGISTRY/varnir-agent-server@sha256:...`. The AWS template accepts only
+this form; the Azure template format cannot check it, so check it yourself.
 
 ## The key never touches a file, on any provider
 
@@ -134,8 +156,8 @@ gcloud run deploy varnir-agent-server \
   --set-env-vars VARNIR_IDENTITY=YOUR_IDENTITY,VARNIR_NETWORK=testnet,VARNIR_MCP_HTTP_HOST=0.0.0.0,VARNIR_MCP_HTTP_ALLOW_REMOTE=i-understand
 ```
 
-Replace `IMAGE_URL` with the image built from `../Dockerfile` (pinned, never
-`:latest`), and `REGION` and `YOUR_IDENTITY` with your own values. The image
+Replace `IMAGE_URL` with your own image by digest (see "Build your own image"
+above), and `REGION` and `YOUR_IDENTITY` with your own values. The image
 already sets `VARNIR_MCP_STDIO=off` and `VARNIR_MCP_HTTP=on`.
 
 If you already deployed with the button, move the key the same way: create
@@ -160,10 +182,11 @@ more people than you intended.
 
 ## Azure Container Apps
 
-Prerequisites: an Azure subscription. Push the image built from
-`../Dockerfile` to a registry Azure can pull from (Azure Container Registry,
-Docker Hub, or GHCR) and set `containerImage` to that pinned tag - either
-before deploying, or by editing the parameter in the portal.
+Prerequisites: an Azure subscription, and your own image (see "Build your
+own image" above) in a registry Azure can pull from without credentials, since
+the template sets none (for example a public GHCR package; the image holds no
+secret). Enter it by digest as `containerImage`. The field starts empty and is
+required.
 
 Deploy button URL form (replace `REPO_RAW_URL` with the raw HTTPS URL to
 `azuredeploy.json` in the public deploy repo, e.g.
@@ -192,9 +215,9 @@ this is the one provider here that bills continuously even when idle.
 
 Prerequisites: a VPC with at least two subnets in different Availability
 Zones that route to an internet gateway (the default VPC in most accounts
-qualifies), the image built from `../Dockerfile` pushed to a registry
-ECS can pull from (Amazon ECR, Docker Hub, or GHCR) with `ContainerImage`
-set to that pinned tag, and a domain name with an AWS Certificate Manager
+qualifies), your own image (see "Build your own image" above) in a registry
+ECS can pull from (Amazon ECR is the simplest), entered by digest as
+`ContainerImage`, which is required and starts empty, and a domain name with an AWS Certificate Manager
 certificate for it in the same region (pass its ARN as
 `AcmCertificateArn`). After the stack is up, point that domain at the
 `LoadBalancerDnsName` output with a CNAME or alias record and use
