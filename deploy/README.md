@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/readme-header-dark.png">
+  <img alt="Varnir" src="../assets/readme-header-light.png">
+</picture>
+
 # Deploying your own agent-server
 
 These four files are meant to be copied into the **public deploy repo** -

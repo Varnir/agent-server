@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme-header-dark.png">
+  <img alt="Varnir" src="assets/readme-header-light.png">
+</picture>
+
 # @varnir/agent-server
 
 The Varnir agent server: a small server you run yourself that lets your own AI
