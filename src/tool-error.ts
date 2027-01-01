@@ -166,6 +166,9 @@ export function httpStatusFor(code: string): number {
     // Not 404: the transaction committed. 409 = "the state is not what a
     // blind retry assumes"; the body carries committedUmid to confirm with.
     case 'OUTCOME_UNKNOWN': return 409;
+    case 'TRADING_OFF': return 422;
+    case 'PROTECTED_FEE_TOO_HIGH': return 422;
+    case 'PROTECTED_FEE_LIMIT': return 422;
     case 'CONTRACT_REJECTED': return 422;
     case 'NODE_UNREACHABLE': return 503;
     default: return 500;
